@@ -36,6 +36,14 @@ const validarCartas = (cartas) => {
 const tratarErroPersistencia = (res, error) => {
     console.error("Erro de persistência:", error.message);
 
+    if (error.code === "22001") {
+        return res.status(400).json({ erro: "O nome do deck ou do comandante excede o limite de caracteres permitido." });
+    }
+
+    if (error.code === "23505") {
+        return res.status(400).json({ erro: "Já existe um registro com esses dados no banco." });
+    }
+
     if (error.code === "23514" || error.code === "23502" || error.code === "22P02") {
         return res.status(400).json({ erro: "Dados inválidos para persistência no banco de dados." });
     }
@@ -76,6 +84,10 @@ const criarDeck = async (req, res) => {
         return res.status(400).json({ erro: "O campo 'nome' é obrigatório e deve ser um texto válido." });
     }
 
+    if (nome.trim().length > 50) {
+        return res.status(400).json({ erro: "O nome do deck deve ter no máximo 50 caracteres." });
+    }
+
     if (!comandante || typeof comandante !== "string" || comandante.trim() === "") {
         return res.status(400).json({ erro: "O campo 'comandante' é obrigatório e deve ser um texto válido." });
     }
@@ -110,6 +122,10 @@ const atualizarDeck = async (req, res) => {
 
     if (!nome || typeof nome !== "string" || nome.trim() === "") {
         return res.status(400).json({ erro: "O campo 'nome' é obrigatório e deve ser um texto válido." });
+    }
+    
+    if (nome.trim().length > 50) {
+        return res.status(400).json({ erro: "O nome do deck deve ter no máximo 50 caracteres." });
     }
 
     if (cartas !== undefined) {

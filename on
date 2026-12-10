@@ -1,0 +1,41 @@
+[1mdiff --git a/backend/src/controllers/decks.controller.js b/backend/src/controllers/decks.controller.js[m
+[1mindex e3c7d6a..b46e9d9 100644[m
+[1m--- a/backend/src/controllers/decks.controller.js[m
+[1m+++ b/backend/src/controllers/decks.controller.js[m
+[36m@@ -36,6 +36,14 @@[m [mconst validarCartas = (cartas) => {[m
+ const tratarErroPersistencia = (res, error) => {[m
+     console.error("Erro de persistência:", error.message);[m
+ [m
+[32m+[m[32m    if (error.code === "22001") {[m
+[32m+[m[32m        return res.status(400).json({ erro: "O nome do deck ou do comandante excede o limite de caracteres permitido." });[m
+[32m+[m[32m    }[m
+[32m+[m
+[32m+[m[32m    if (error.code === "23505") {[m
+[32m+[m[32m        return res.status(400).json({ erro: "Já existe um registro com esses dados no banco." });[m
+[32m+[m[32m    }[m
+[32m+[m
+     if (error.code === "23514" || error.code === "23502" || error.code === "22P02") {[m
+         return res.status(400).json({ erro: "Dados inválidos para persistência no banco de dados." });[m
+     }[m
+[36m@@ -76,6 +84,10 @@[m [mconst criarDeck = async (req, res) => {[m
+         return res.status(400).json({ erro: "O campo 'nome' é obrigatório e deve ser um texto válido." });[m
+     }[m
+ [m
+[32m+[m[32m    if (nome.trim().length > 50) {[m
+[32m+[m[32m        return res.status(400).json({ erro: "O nome do deck deve ter no máximo 50 caracteres." });[m
+[32m+[m[32m    }[m
+[32m+[m
+     if (!comandante || typeof comandante !== "string" || comandante.trim() === "") {[m
+         return res.status(400).json({ erro: "O campo 'comandante' é obrigatório e deve ser um texto válido." });[m
+     }[m
+[36m@@ -111,6 +123,10 @@[m [mconst atualizarDeck = async (req, res) => {[m
+     if (!nome || typeof nome !== "string" || nome.trim() === "") {[m
+         return res.status(400).json({ erro: "O campo 'nome' é obrigatório e deve ser um texto válido." });[m
+     }[m
+[32m+[m[41m    [m
+[32m+[m[32m    if (nome.trim().length > 50) {[m
+[32m+[m[32m        return res.status(400).json({ erro: "O nome do deck deve ter no máximo 50 caracteres." });[m
+[32m+[m[32m    }[m
+ [m
+     if (cartas !== undefined) {[m
+         const erroCartas = validarCartas(cartas);[m

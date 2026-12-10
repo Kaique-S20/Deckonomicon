@@ -118,7 +118,7 @@ formAdicionar.addEventListener('submit', function(evento) {
         return;
     }
 
-    const qtdDesejada = parseInt(inputQtd.value) || 1; // Lê a quantidade do input
+    const qtdDesejada = parseInt(inputQtd.value) || 1;
     const carta = cartaSelecionadaBusca;
     const categoriaStr = obterCategoria(carta.type_line);
     
@@ -132,29 +132,34 @@ formAdicionar.addEventListener('submit', function(evento) {
         imagemCompleta = carta.card_faces[0].image_uris.normal;
     }
 
-    const indexExistente = deckCartas.findIndex(c => c.id === carta.id);
+    const ehComandante = deckAtual && carta.name.toLowerCase() === deckAtual.comandante.toLowerCase();
+    const categoriaFinal = ehComandante ? 'Comandante' : categoriaStr;
+
+    const indexExistente = deckCartas.findIndex(c => c.nome.toLowerCase() === carta.name.toLowerCase());
     
     if (indexExistente >= 0) {
-        deckCartas[indexExistente].quantidade += qtdDesejada; // Adiciona as N cópias
+        if (!ehComandante) {
+            deckCartas[indexExistente].quantidade += qtdDesejada;
+        }
     } else {
         deckCartas.push({
             id: carta.id,
             nome: carta.name,
-            categoria: categoriaStr,
+            categoria: categoriaFinal,
             preco: precoCard,
             imagem: imagemCompleta,
             tipoOriginal: carta.type_line,
-            quantidade: qtdDesejada // Cria a carta já com N cópias
+            quantidade: ehComandante ? 1 : qtdDesejada
         });
     }
 
-    // Reseta os campos para a próxima busca
     inputBusca.value = '';
     inputQtd.value = 1; 
     cartaSelecionadaBusca = null;
     
     renderizarListaCartas();
     atualizarEstatisticas();
+    salvarDeckAutomaticamente();
 });
 
 /* ==========================================
@@ -207,6 +212,7 @@ botoesTerreno.forEach(botao => {
             inputQtd.value = 1; 
             renderizarListaCartas();
             atualizarEstatisticas();
+            salvarDeckAutomaticamente();
             
         } catch (erro) {
             console.error('Falha ao adicionar terreno:', erro);
@@ -271,15 +277,16 @@ function renderizarListaCartas() {
             li.style.display = 'flex';
             li.style.justifyContent = 'space-between';
             li.style.alignItems = 'center';
-            
-            // NOVO: Adicionado input type="number" diretamente na linha da carta
+
+            const ehComandante = carta.categoria === 'Comandante';
+
             li.innerHTML = `
                 <div style="display: flex; align-items: center; flex-grow: 1; gap: 10px;">
-                    <input type="number" class="input-qtd-lista" value="${carta.quantidade}" min="0" style="width: 50px; text-align: center; border-radius: 4px; border: 1px solid var(--border-color); background: var(--surface-color); color: var(--brand-color); font-weight: bold; padding: 2px;">
+                    <input type="number" class="input-qtd-lista" value="${carta.quantidade}" min="0" ${ehComandante ? 'disabled' : ''} style="width: 50px; text-align: center; border-radius: 4px; border: 1px solid var(--border-color); background: var(--surface-color); color: var(--brand-color); font-weight: bold; padding: 2px;">
                     <span>${carta.nome}</span>
                 </div>
                 <span style="color: var(--text-secondary); margin-right: 15px;">$ ${(carta.preco * carta.quantidade).toFixed(2)}</span>
-                <button class="btn-remover" style="background: transparent; border: none; color: #ff6b6b; cursor: pointer; font-weight: bold; font-size: 1.2em; padding: 0 5px;" title="Remover carta do deck">&times;</button>
+                ${ehComandante ? '' : '<button class="btn-remover" style="background: transparent; border: none; color: #ff6b6b; cursor: pointer; font-weight: bold; font-size: 1.2em; padding: 0 5px;" title="Remover carta do deck">&times;</button>'}
             `;
             
             li.addEventListener('mouseover', () => li.style.backgroundColor = 'rgba(255, 255, 255, 0.05)');
@@ -294,10 +301,8 @@ function renderizarListaCartas() {
                 painelNome.textContent = carta.nome;
             });
 
-            // NOVO: Evento para quando você muda o número na caixinha
+            // Evento para quando muda o número na caixinha
             const inputQtdLista = li.querySelector('.input-qtd-lista');
-            
-            // Impede que clicar na caixinha acione a visualização da carta
             inputQtdLista.addEventListener('click', (eventoInput) => eventoInput.stopPropagation());
             
             inputQtdLista.addEventListener('change', (eventoInput) => {
@@ -306,27 +311,31 @@ function renderizarListaCartas() {
                 
                 if (indexCarta >= 0) {
                     if (novaQtd <= 0) {
-                        deckCartas.splice(indexCarta, 1); // Se colocar 0, remove a carta
+                        deckCartas.splice(indexCarta, 1);
                     } else {
-                        deckCartas[indexCarta].quantidade = novaQtd; // Atualiza para a nova quantidade
+                        deckCartas[indexCarta].quantidade = novaQtd;
                     }
                     renderizarListaCartas();
                     atualizarEstatisticas();
+                    salvarDeckAutomaticamente();
                 }
             });
 
-            // O botão X agora remove a carta inteira de uma vez
+            // Botão X para remover a carta (não existe para o comandante)
             const btnRemover = li.querySelector('.btn-remover');
-            btnRemover.addEventListener('click', (eventoBotao) => {
-                eventoBotao.stopPropagation();
-                
-                const indexCarta = deckCartas.findIndex(c => c.id === carta.id);
-                if (indexCarta >= 0) {
-                    deckCartas.splice(indexCarta, 1); // Remove do array
-                    renderizarListaCartas();
-                    atualizarEstatisticas();
-                }
-            });
+            if (btnRemover) {
+                btnRemover.addEventListener('click', (eventoBotao) => {
+                    eventoBotao.stopPropagation();
+                    
+                    const indexCarta = deckCartas.findIndex(c => c.id === carta.id);
+                    if (indexCarta >= 0) {
+                        deckCartas.splice(indexCarta, 1);
+                        renderizarListaCartas();
+                        atualizarEstatisticas();
+                        salvarDeckAutomaticamente();
+                    }
+                });
+            }
 
             ul.appendChild(li);
         });
@@ -334,6 +343,23 @@ function renderizarListaCartas() {
         section.appendChild(ul);
         containerLista.appendChild(section);
     }
+}
+
+const STORAGE_ULTIMO_VISITADO_KEY = 'deckonomicon_ultimo_deck_visitado';
+let imagemArtCropComandante = '';
+
+function registrarUltimoDeckVisitado() {
+    if (!deckAtual) return;
+    const totalCartas = deckCartas.reduce((acc, c) => acc + c.quantidade, 0);
+
+    localStorage.setItem(STORAGE_ULTIMO_VISITADO_KEY, JSON.stringify({
+        id: deckAtual.id,
+        nome: deckAtual.nome,
+        comandante: deckAtual.comandante,
+        formato: deckAtual.formato,
+        imagem: imagemArtCropComandante,
+        totalCartas
+    }));
 }
 
 function atualizarEstatisticas() {
@@ -344,41 +370,175 @@ function atualizarEstatisticas() {
     painelValor.textContent = `Valor Estimado: $ ${valorTotal.toFixed(2)}`;
 }
 
-// =======================================================
-// SIMULAÇÃO DE SUBMISSÃO AO SERVIDOR (REQUISITO ETAPA 5 POST)
-// =======================================================
-const btnSalvarDeck = document.getElementById('btn-salvar-deck');
+const API_DECKS_URL = 'http://localhost:3000/api/decks';
+const paramsUrl = new URLSearchParams(window.location.search);
+let deckIdAtual = paramsUrl.get('id');
+let deckAtual = null;
 
-if (btnSalvarDeck) {
-    btnSalvarDeck.addEventListener('click', async () => {
-        console.log("Enviando deck para o servidor... aguarde.");
-        
-        try {
-            // Cria um payload simples para simular o envio
-            const payload = {
-                titulo: "Deck Atual",
-                timestamp: new Date().toISOString()
-            };
+let salvandoEmAndamento = false;
+let salvamentoPendente = false;
 
-            const resposta = await fetch('https://jsonplaceholder.typicode.com/posts', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json'
-                },
-                body: JSON.stringify(payload)
-            });
+function atualizarStatusSalvamento(texto, cor = 'var(--text-secondary)') {
+    const statusEl = document.getElementById('status-salvamento');
+    if (statusEl) {
+        statusEl.textContent = texto;
+        statusEl.style.color = cor;
+    }
+}
 
-            if (!resposta.ok) {
-                throw new Error(`Erro HTTP: ${resposta.status}`);
+async function salvarDeckAutomaticamente() {
+    if (!deckIdAtual || !deckAtual) return;
+
+    if (salvandoEmAndamento) {
+        salvamentoPendente = true;
+        return;
+    }
+
+    salvandoEmAndamento = true;
+    atualizarStatusSalvamento('Salvando alterações...', '#f1c40f');
+
+    const cartasPayload = deckCartas.map(carta => ({
+        nome: carta.nome,
+        quantidade: carta.quantidade
+    }));
+
+    try {
+        const resposta = await fetch(`${API_DECKS_URL}/${deckIdAtual}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                nome: deckAtual.nome,
+                comandante: deckAtual.comandante,
+                formato: deckAtual.formato,
+                cartas: cartasPayload
+            })
+        });
+
+        if (!resposta.ok) {
+            const erroApi = await resposta.json();
+            throw new Error(erroApi.erro || `Erro HTTP: ${resposta.status}`);
+        }
+
+        deckAtual = await resposta.json();
+        atualizarStatusSalvamento('Salvo automaticamente ✓', 'var(--brand-color)');
+    } catch (erro) {
+        console.error('Falha no auto-save:', erro);
+        atualizarStatusSalvamento('Erro ao salvar no banco ✕', '#ff6b6b');
+    } finally {
+        salvandoEmAndamento = false;
+        if (salvamentoPendente) {
+            salvamentoPendente = false;
+            salvarDeckAutomaticamente();
+        }
+    }
+}
+
+async function buscarDadosScryfall(nomeCarta) {
+    const respScryfall = await fetch(`https://api.scryfall.com/cards/named?exact=${encodeURIComponent(nomeCarta)}`);
+    if (!respScryfall.ok) return null;
+    return await respScryfall.json();
+}
+
+async function carregarDeckDoBanco() {
+    try {
+        if (!deckIdAtual) {
+            const respLista = await fetch(API_DECKS_URL);
+            if (!respLista.ok) return;
+            const lista = await respLista.json();
+            if (lista.length === 0) return;
+            deckIdAtual = lista[lista.length - 1].id;
+            window.history.replaceState({}, '', `?id=${deckIdAtual}`);
+        }
+
+        const resposta = await fetch(`${API_DECKS_URL}/${deckIdAtual}`);
+        if (!resposta.ok) throw new Error('Deck não encontrado no banco.');
+
+        deckAtual = await resposta.json();
+        painelNome.textContent = deckAtual.nome;
+        painelTitulo.textContent = `Comandante: ${deckAtual.comandante}`;
+
+        const listaParaCarregar = [...deckAtual.cartas];
+        let precisaSincronizarComandante = false;
+
+        if (deckAtual.comandante) {
+            const jaTemComandante = listaParaCarregar.some(
+                c => c.nome.toLowerCase() === deckAtual.comandante.toLowerCase()
+            );
+            if (!jaTemComandante) {
+                listaParaCarregar.unshift({ nome: deckAtual.comandante, quantidade: 1 });
+                precisaSincronizarComandante = true;
+            }
+        }
+
+        deckCartas = [];
+
+        for (const cartaBanco of listaParaCarregar) {
+            const ehComandante = deckAtual.comandante &&
+                cartaBanco.nome.toLowerCase() === deckAtual.comandante.toLowerCase();
+
+            try {
+                const cartaApi = await buscarDadosScryfall(cartaBanco.nome);
+                if (cartaApi) {
+                    const precoStr = cartaApi.prices?.usd || cartaApi.prices?.usd_foil || "0";
+                    let img = '';
+                    if (cartaApi.image_uris?.normal) {
+                        img = cartaApi.image_uris.normal;
+                    } else if (cartaApi.card_faces?.[0]?.image_uris?.normal) {
+                        img = cartaApi.card_faces[0].image_uris.normal;
+                    }
+
+                    if (ehComandante) {
+                        imagemArtCropComandante =
+                            cartaApi.image_uris?.art_crop ||
+                            cartaApi.card_faces?.[0]?.image_uris?.art_crop ||
+                            img;
+
+                        if (img) {
+                            painelImg.src = img;
+                            painelImg.style.width = '100%';
+                            painelImg.style.borderRadius = '4.75% / 3.5%';
+                        }
+                    }
+
+                    deckCartas.push({
+                        id: cartaApi.id,
+                        nome: cartaApi.name,
+                        categoria: ehComandante ? 'Comandante' : obterCategoria(cartaApi.type_line),
+                        preco: parseFloat(precoStr) || 0,
+                        imagem: img,
+                        tipoOriginal: cartaApi.type_line,
+                        quantidade: ehComandante ? 1 : cartaBanco.quantidade
+                    });
+                    continue;
+                }
+            } catch (_) {
+                // Fallback caso o Scryfall falhe
             }
 
-            const dadosSalvos = await resposta.json();
-            console.log("Sucesso! ID gerado pelo mock server:", dadosSalvos.id);
-            alert("O deck foi salvo com sucesso no servidor!");
-
-        } catch (erro) {
-            console.error("Falha na submissão:", erro);
-            alert("Ocorreu um erro ao tentar salvar o deck no servidor.");
+            deckCartas.push({
+                id: `db-${cartaBanco.id || cartaBanco.nome}`,
+                nome: cartaBanco.nome,
+                categoria: ehComandante ? 'Comandante' : 'Outros',
+                preco: 0,
+                imagem: '',
+                tipoOriginal: '',
+                quantidade: ehComandante ? 1 : cartaBanco.quantidade
+            });
         }
-    });
+
+        renderizarListaCartas();
+        atualizarEstatisticas();
+
+        if (precisaSincronizarComandante) {
+            await salvarDeckAutomaticamente();
+        }
+    } catch (erro) {
+        console.error('Erro ao carregar deck:', erro);
+    }
+}
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', carregarDeckDoBanco);
+} else {
+    carregarDeckDoBanco();
 }

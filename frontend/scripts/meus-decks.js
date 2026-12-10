@@ -1,27 +1,73 @@
 /* ==========================================
-   0. BANCO DE DADOS SIMULADO E DOM
+0. BANCO DE DADOS E ESTADO
    ========================================== */
-let minhasPastas = []; 
-let meusDecks = []; 
-let comandanteSelecionado = null; // Vai guardar a carta que você clicar
+let minhasPastas = [];
+let meusDecks = [];
+let comandanteSelecionado = null;
 let pastaAtualId = null;
 
 const tabelaBody = document.getElementById('tabela-decks-body');
 
 // Traduz a identidade de cor (ex: ["R", "G"]) para os símbolos oficiais SVG do Scryfall
 function traduzirCores(identidade) {
-    // Para comandantes incolores (como Trazyn the Infinite ou Traxos), a API devolve um array vazio
     if (!identidade || identidade.length === 0) {
         return `<img src="https://svgs.scryfall.io/card-symbols/C.svg" title="Incolor" style="width: 18px; height: 18px; border-radius: 50%; box-shadow: 0 0 2px rgba(0,0,0,0.8);">`;
     }
-    
-    // Mapeia as siglas para as imagens correspondentes
+
     const HTMLSimbolos = identidade.map(cor => {
         return `<img src="https://svgs.scryfall.io/card-symbols/${cor}.svg" title="${cor}" style="width: 18px; height: 18px; border-radius: 50%; box-shadow: 0 0 2px rgba(0,0,0,0.8);">`;
     }).join('');
-    
-    // Agrupa os símbolos lado a lado num pequeno contentor flex
+
     return `<div style="display: flex; gap: 4px; align-items: center;">${HTMLSimbolos}</div>`;
+}
+
+const STORAGE_PASTAS_KEY = 'deckonomicon_pastas';
+const STORAGE_DECK_PASTAS_KEY = 'deckonomicon_deck_pastas';
+const STORAGE_CORES_KEY = 'deckonomicon_cores_comandantes';
+const STORAGE_ULTIMO_VISITADO_KEY = 'deckonomicon_ultimo_deck_visitado';
+
+let deckPastasMap = JSON.parse(localStorage.getItem(STORAGE_DECK_PASTAS_KEY) || '{}');
+let cacheCoresComandantes = JSON.parse(localStorage.getItem(STORAGE_CORES_KEY) || '{}');
+
+function carregarPastasSalvas() {
+    try {
+        minhasPastas = JSON.parse(localStorage.getItem(STORAGE_PASTAS_KEY) || '[]');
+    } catch (_) {
+        minhasPastas = [];
+    }
+}
+
+function salvarPastasNoStorage() {
+    localStorage.setItem(STORAGE_PASTAS_KEY, JSON.stringify(minhasPastas));
+    localStorage.setItem(STORAGE_DECK_PASTAS_KEY, JSON.stringify(deckPastasMap));
+}
+
+function salvarCacheCores(nomeComandante, colorIdentity) {
+    if (!nomeComandante || !Array.isArray(colorIdentity)) return;
+    cacheCoresComandantes[nomeComandante.toLowerCase()] = colorIdentity;
+    localStorage.setItem(STORAGE_CORES_KEY, JSON.stringify(cacheCoresComandantes));
+}
+
+async function obterHtmlCoresComandante(nomeComandante) {
+    if (!nomeComandante) return 'A definir';
+    const chave = nomeComandante.toLowerCase();
+
+    if (cacheCoresComandantes[chave]) {
+        return traduzirCores(cacheCoresComandantes[chave]);
+    }
+
+    try {
+        const resp = await fetch(`https://api.scryfall.com/cards/named?exact=${encodeURIComponent(nomeComandante)}`);
+        if (resp.ok) {
+            const cartaApi = await resp.json();
+            salvarCacheCores(nomeComandante, cartaApi.color_identity || []);
+            return traduzirCores(cartaApi.color_identity || []);
+        }
+    } catch (_) {
+        // Fallback caso o Scryfall esteja indisponível
+    }
+
+    return nomeComandante;
 }
 
 /* ==========================================
@@ -35,21 +81,18 @@ const modalPasta = document.getElementById('modal-nova-pasta');
 const btnAbrirPasta = document.getElementById('btn-nova-pasta');
 const btnFecharPasta = document.getElementById('btn-fechar-pasta');
 
-// Lógica de abertura
 if (btnAbrirDeck) btnAbrirDeck.addEventListener('click', () => modalDeck.showModal());
 if (btnAbrirPasta) btnAbrirPasta.addEventListener('click', () => modalPasta.showModal());
 
-// Lógica de fechamento (Botão X)
 if (btnFecharDeck) btnFecharDeck.addEventListener('click', () => modalDeck.close());
 if (btnFecharPasta) btnFecharPasta.addEventListener('click', () => modalPasta.close());
 
-// Função para fechar a janela ao clicar fora do modal
 function fecharAoClicarFora(modal, evento) {
     const dimensoes = modal.getBoundingClientRect();
     if (
-        evento.clientX < dimensoes.left || 
-        evento.clientX > dimensoes.right || 
-        evento.clientY < dimensoes.top || 
+        evento.clientX < dimensoes.left ||
+        evento.clientX > dimensoes.right ||
+        evento.clientY < dimensoes.top ||
         evento.clientY > dimensoes.bottom
     ) {
         modal.close();
@@ -59,52 +102,95 @@ function fecharAoClicarFora(modal, evento) {
 if (modalDeck) modalDeck.addEventListener('click', (e) => fecharAoClicarFora(modalDeck, e));
 if (modalPasta) modalPasta.addEventListener('click', (e) => fecharAoClicarFora(modalPasta, e));
 
-
 /* ==========================================
-   2. VALIDAÇÃO DE FORMULÁRIOS
+   2. VALIDAÇÃO DE FORMULÁRIOS (PASTAS)
    ========================================== */
 const formNovaPasta = document.getElementById('form-nova-pasta');
 const inputNomePasta = document.getElementById('pasta-nome');
 
 if (formNovaPasta) {
     formNovaPasta.addEventListener('submit', function(evento) {
-        evento.preventDefault(); // Impede o reload da página
+        evento.preventDefault();
 
         const nomeDaPasta = inputNomePasta.value.trim();
 
-        // Verifica se está vazio (ou se tem apenas espaços)
         if (nomeDaPasta === '') {
-            // Define uma mensagem de erro forçando o balão nativo do HTML5 a aparecer
             inputNomePasta.setCustomValidity('Por favor, preencha o nome da pasta.');
-            inputNomePasta.reportValidity(); // Exibe o balão na tela
-            
-            // Remove o erro assim que o usuário começar a digitar de novo
+            inputNomePasta.reportValidity();
             inputNomePasta.addEventListener('input', function() {
                 inputNomePasta.setCustomValidity('');
             }, { once: true });
-            
-            return; // Trava a execução
+            return;
         }
 
-        // 4.Cria um objeto pasta e joga dentro do Array
         minhasPastas.push({
-            id: Date.now(), // Gera um ID único baseado no tempo
+            id: Date.now(),
             nome: nomeDaPasta
         });
-        
-        // 5. Manda o JavaScript redesenhar a tabela na tela
+
+        salvarPastasNoStorage();
         renderizarTabela();
-        atualizarSelectPastas(); 
-        
-        // 6. Fecha o modal e limpa o campo para a próxima vez
+        atualizarSelectPastas();
+
         modalPasta.close();
         formNovaPasta.reset();
     });
 }
 
 /* ==========================================
-   3. RENDERIZAÇÃO DA TABELA (INJEÇÃO NO DOM)
+   3. RENDERIZAÇÃO E EXCLUSÃO (PASTAS E DECKS)
    ========================================== */
+function deletarPasta(pasta) {
+    const confirmou = confirm(`Deseja excluir a pasta "${pasta.nome}"? Os decks dentro dela voltarão para a tela principal.`);
+    if (!confirmou) return;
+
+    minhasPastas = minhasPastas.filter(p => p.id != pasta.id);
+
+    meusDecks.forEach(deck => {
+        if (deck.pastaId == pasta.id) {
+            deck.pastaId = 'none';
+            delete deckPastasMap[deck.id];
+        }
+    });
+
+    salvarPastasNoStorage();
+    atualizarSelectPastas();
+    renderizarTabela();
+}
+
+async function deletarDeck(deck) {
+    const confirmou = confirm(`Tem certeza que deseja excluir o deck "${deck.nome}"? Essa ação apagará o deck e todas as cartas dele do banco de dados.`);
+    if (!confirmou) return;
+
+    try {
+        const resposta = await fetch(`${API_DECKS_URL}/${deck.id}`, {
+            method: 'DELETE'
+        });
+
+        if (!resposta.ok && resposta.status !== 204) {
+            const erroApi = await resposta.json().catch(() => ({}));
+            throw new Error(erroApi.erro || `Erro HTTP: ${resposta.status}`);
+        }
+
+        meusDecks = meusDecks.filter(d => d.id !== deck.id);
+        delete deckPastasMap[deck.id];
+        salvarPastasNoStorage();
+
+        const ultimoVisitado = JSON.parse(localStorage.getItem(STORAGE_ULTIMO_VISITADO_KEY) || 'null');
+        if (ultimoVisitado && ultimoVisitado.id == deck.id) {
+            localStorage.removeItem(STORAGE_ULTIMO_VISITADO_KEY);
+        }
+
+        renderizarTabela();
+        await atualizarPainelDeckRecente();
+
+        renderizarTabela();
+    } catch (erro) {
+        console.error('Erro ao deletar deck:', erro);
+        alert(`Não foi possível excluir o deck: ${erro.message}`);
+    }
+}
+
 function renderizarTabela() {
     tabelaBody.innerHTML = '';
 
@@ -118,7 +204,6 @@ function renderizarTabela() {
                 ⬆️ Subir um nível (Voltar)
             </td>
         `;
-        // Ao clicar em voltar, define a pasta atual como nula (raiz) e redesenha
         trVoltar.addEventListener('click', () => {
             pastaAtualId = null;
             renderizarTabela();
@@ -129,35 +214,43 @@ function renderizarTabela() {
     // B. SE ESTIVER NA RAIZ: Desenha todas as pastas criadas
     if (pastaAtualId === null) {
         minhasPastas.forEach(pasta => {
-            // Conta quantos decks pertencem a esta pasta
             const qtdDecks = meusDecks.filter(deck => deck.pastaId == pasta.id).length;
-            
+
             const tr = document.createElement('tr');
             tr.style.cursor = 'pointer';
             tr.innerHTML = `
-                <td style="color: var(--brand-color); font-weight: bold;">
+                <td style="color: var(--brand-color); font-weight: bold; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${pasta.nome}">
                     📁 ${pasta.nome} <span style="color: var(--text-secondary); font-weight: normal;">(${qtdDecks})</span>
                 </td>
                 <td style="color: var(--text-secondary);">-</td>
                 <td style="color: var(--text-secondary);">-</td>
-                <td style="color: var(--text-secondary);">Agora mesmo</td>
+                <td style="color: var(--text-secondary); white-space: nowrap;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+                        <span>Pasta</span>
+                        <button type="button" class="btn-excluir-pasta" title="Excluir pasta" style="background: transparent; border: none; color: #ff6b6b; cursor: pointer; font-size: 1.05em; padding: 2px 4px; flex-shrink: 0;">🗑️</button>
+                    </div>
+                </td>
             `;
-            
+
             tr.addEventListener('mouseover', () => tr.style.backgroundColor = 'rgba(255, 255, 255, 0.03)');
             tr.addEventListener('mouseout', () => tr.style.backgroundColor = 'transparent');
-            
-            // O evento que faz o "Enter Folder": define o ID da pasta e redesenha a tabela
+
             tr.addEventListener('click', () => {
                 pastaAtualId = pasta.id;
                 renderizarTabela();
             });
-            
+
+            const btnExcluirPasta = tr.querySelector('.btn-excluir-pasta');
+            btnExcluirPasta.addEventListener('click', (evento) => {
+                evento.stopPropagation();
+                deletarPasta(pasta);
+            });
+
             tabelaBody.appendChild(tr);
         });
     }
 
     // C. DESENHA OS DECKS (Filtrados)
-    // Filtra os decks: se estiver na raiz, mostra os sem pasta ('none'). Se estiver numa pasta, mostra os dela.
     const decksParaMostrar = meusDecks.filter(deck => {
         if (pastaAtualId === null) {
             return deck.pastaId === 'none' || !deck.pastaId;
@@ -169,14 +262,29 @@ function renderizarTabela() {
     decksParaMostrar.forEach(deck => {
         const tr = document.createElement('tr');
         tr.innerHTML = `
-            <td><a href="deck.html" style="color: var(--text-primary); text-decoration: none; font-weight: bold;">🃏 ${deck.nome}</a></td>
-            <td>${deck.formato}</td>
+            <td style="max-width: 220px;">
+                <a href="deck.html?id=${deck.id}" title="${deck.nome}" style="display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-primary); text-decoration: none; font-weight: bold;">
+                    🃏 ${deck.nome}
+                </a>
+            </td>
+            <td style="white-space: nowrap;">${deck.formato}</td>
             <td style="color: var(--brand-color); font-size: 0.9em;">${deck.cores}</td>
-            <td><time>Agora mesmo</time></td>
+            <td style="white-space: nowrap;">
+                <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+                    <time>Agora mesmo</time>
+                    <button type="button" class="btn-excluir-deck" title="Excluir deck" style="background: transparent; border: none; color: #ff6b6b; cursor: pointer; font-size: 1.05em; padding: 2px 4px; flex-shrink: 0;">🗑️</button>
+                </div>
+            </td>
         `;
-        
+
         tr.addEventListener('mouseover', () => tr.style.backgroundColor = 'rgba(255, 255, 255, 0.05)');
         tr.addEventListener('mouseout', () => tr.style.backgroundColor = 'transparent');
+
+        const btnExcluirDeck = tr.querySelector('.btn-excluir-deck');
+        btnExcluirDeck.addEventListener('click', (evento) => {
+            evento.stopPropagation();
+            deletarDeck(deck);
+        });
 
         tabelaBody.appendChild(tr);
     });
@@ -186,15 +294,11 @@ function renderizarTabela() {
    4. ATUALIZAÇÃO DO SELECT DE PASTAS
    ========================================== */
 function atualizarSelectPastas() {
-    // 1. Busca o elemento select do HTML (esta linha estava faltando!)
     const selectPasta = document.getElementById('deck-pasta');
-    
     if (!selectPasta) return;
-    
-    // 2. Limpa as antigas e recria a opção padrão
+
     selectPasta.innerHTML = '<option value="none">Sem Pasta</option>';
 
-    // 3. Preenche com as pastas que estão no nosso array
     minhasPastas.forEach(pasta => {
         const option = document.createElement('option');
         option.value = pasta.id;
@@ -213,30 +317,27 @@ let temporizadorBusca;
 
 if (inputComandante) {
     inputComandante.addEventListener('input', function() {
-        comandanteSelecionado = null; // Limpa a memória se o usuário voltar a digitar
-        clearTimeout(temporizadorBusca); // Cancela a busca anterior se o usuário continuar digitando
+        comandanteSelecionado = null;
+        clearTimeout(temporizadorBusca);
         const termo = inputComandante.value.trim();
 
-        // Se tiver menos de 3 letras, limpa e esconde a lista
         if (termo.length < 3) {
             listaSugestoes.style.display = 'none';
             return;
         }
 
-        // Aguarda 500ms após o usuário parar de digitar
         temporizadorBusca = setTimeout(async () => {
             try {
-                // A mágica da restrição do formato Commander
                 const filtro = checkComandanteValido.checked ? ' is:commander' : '';
-                const resposta = await fetch(`https://api.scryfall.com/cards/search?q=${termo}${filtro}`);
-                
+                const resposta = await fetch(`https://api.scryfall.com/cards/search?q=${encodeURIComponent(termo)}${filtro}`);
+
                 if (!resposta.ok) throw new Error('Nada encontrado');
-                
+
                 const dados = await resposta.json();
-                const cartas = dados.data.slice(0, 5); // Pega apenas o Top 5 resultados
-                
-                listaSugestoes.innerHTML = ''; // Limpa a lista anterior
-                
+                const cartas = dados.data.slice(0, 5);
+
+                listaSugestoes.innerHTML = '';
+
                 cartas.forEach(carta => {
                     const li = document.createElement('li');
                     li.style.padding = '10px';
@@ -245,34 +346,31 @@ if (inputComandante) {
                     li.style.display = 'flex';
                     li.style.alignItems = 'center';
                     li.style.gap = '10px';
-                    
-                    // Miniatura estilizada
-                    const imgUrl = carta.image_uris ? carta.image_uris.art_crop : '';
+
+                    const imgUrl = carta.image_uris
+                        ? carta.image_uris.art_crop
+                        : (carta.card_faces?.[0]?.image_uris?.art_crop || '');
                     li.innerHTML = `<img src="${imgUrl}" style="width: 30px; height: 30px; border-radius: 50%; object-fit: cover;"> <span>${carta.name}</span>`;
-                    
-                    // Efeito Hover (passar o mouse)
+
                     li.addEventListener('mouseover', () => li.style.background = 'rgba(255, 255, 255, 0.05)');
                     li.addEventListener('mouseout', () => li.style.background = 'transparent');
 
-                    // Evento de Clique na Sugestão
                     li.addEventListener('click', () => {
-                        inputComandante.value = carta.name; 
-                        comandanteSelecionado = carta; // GUARDA A CARTA INTEIRA AQUI!
-                        listaSugestoes.style.display = 'none'; 
+                        inputComandante.value = carta.name;
+                        comandanteSelecionado = carta;
+                        listaSugestoes.style.display = 'none';
                     });
-                    
+
                     listaSugestoes.appendChild(li);
                 });
-                
-                listaSugestoes.style.display = 'block'; // Mostra a lista preenchida
-                
+
+                listaSugestoes.style.display = 'block';
             } catch (erro) {
                 listaSugestoes.style.display = 'none';
             }
-        }, 500); 
+        }, 500);
     });
-    
-    // Fecha a lista se o usuário clicar fora do input
+
     document.addEventListener('click', (evento) => {
         if (evento.target !== inputComandante) {
             listaSugestoes.style.display = 'none';
@@ -290,66 +388,219 @@ const painelImg = document.getElementById('painel-img');
 const painelNome = document.getElementById('painel-nome');
 const painelStatus = document.getElementById('painel-status');
 
+const API_DECKS_URL = 'http://localhost:3000/api/decks';
+
+async function buscarArtCropComandante(nomeComandante) {
+    if (!nomeComandante) return '';
+    try {
+        const resp = await fetch(`https://api.scryfall.com/cards/named?exact=${encodeURIComponent(nomeComandante)}`);
+        if (!resp.ok) return '';
+        const cartaApi = await resp.json();
+        return cartaApi.image_uris?.art_crop || cartaApi.card_faces?.[0]?.image_uris?.art_crop || '';
+    } catch (_) {
+        return '';
+    }
+}
+
+async function atualizarPainelDeckRecente() {
+    const cardLateral = document.querySelector('.decks-recentes article');
+
+    if (meusDecks.length === 0) {
+        if (painelNome) painelNome.textContent = 'Nenhum deck selecionado';
+        if (painelStatus) painelStatus.textContent = 'Status: -';
+        if (painelImg) painelImg.src = 'https://placehold.co/100x100/2ecc71/111?text=D';
+        if (cardLateral) {
+            cardLateral.style.cursor = 'default';
+            cardLateral.onclick = null;
+        }
+        return;
+    }
+
+    const salvo = JSON.parse(localStorage.getItem(STORAGE_ULTIMO_VISITADO_KEY) || 'null');
+    const deckEncontrado = salvo ? meusDecks.find(d => d.id == salvo.id) : null;
+    const deckAlvo = deckEncontrado || meusDecks[meusDecks.length - 1];
+
+    const totalCartas = deckEncontrado?.totalCartas ?? salvo?.totalCartas ?? 1;
+    let imagemPainel = deckEncontrado ? salvo.imagem : '';
+
+    if (!imagemPainel) {
+        imagemPainel = await buscarArtCropComandante(deckAlvo.comandante);
+    }
+
+    if (painelNome) painelNome.textContent = deckAlvo.nome;
+    if (painelStatus) {
+        painelStatus.textContent = `${deckAlvo.comandante} • ${totalCartas}/100 cartas`;
+    }
+
+    if (painelImg) {
+        if (imagemPainel) {
+            painelImg.src = imagemPainel;
+            painelImg.style.objectFit = 'cover';
+        } else {
+            const primeiraLetra = deckAlvo.nome.charAt(0).toUpperCase();
+            painelImg.src = `https://placehold.co/100x100/2ecc71/111?text=${primeiraLetra}`;
+        }
+    }
+
+    if (cardLateral) {
+        cardLateral.style.cursor = 'pointer';
+        cardLateral.title = `Abrir deck "${deckAlvo.nome}"`;
+        cardLateral.onclick = () => {
+            window.location.href = `deck.html?id=${deckAlvo.id}`;
+        };
+    }
+}
+
+async function carregarDecksDoBanco() {
+    carregarPastasSalvas();
+    atualizarSelectPastas();
+
+    try {
+        const resposta = await fetch(API_DECKS_URL);
+        if (!resposta.ok) throw new Error('Erro ao buscar decks');
+        const decksApi = await resposta.json();
+
+        meusDecks = await Promise.all(decksApi.map(async (deck) => {
+            const pastaSalva = deckPastasMap[deck.id];
+            const pastaExiste = minhasPastas.some(p => p.id == pastaSalva);
+            const htmlCores = await obterHtmlCoresComandante(deck.comandante);
+
+            return {
+                id: deck.id,
+                nome: deck.nome,
+                comandante: deck.comandante,
+                formato: deck.formato,
+                cores: htmlCores,
+                pastaId: pastaExiste ? pastaSalva : 'none'
+            };
+        }));
+
+        renderizarTabela();
+        await atualizarPainelDeckRecente();
+    } catch (erro) {
+        console.error('Falha ao carregar decks do servidor:', erro);
+    }
+}
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', carregarDecksDoBanco);
+} else {
+    carregarDecksDoBanco();
+}
+
 if (formNovoDeck) {
-    formNovoDeck.addEventListener('submit', function(evento) {
-        evento.preventDefault(); 
-        
+    formNovoDeck.addEventListener('submit', async function(evento) {
+        evento.preventDefault();
+
         const nomeDoDeck = inputNomeDeck.value.trim();
-        
+        const comandanteTexto = inputComandante ? inputComandante.value.trim() : '';
+
         if (nomeDoDeck === '') {
             inputNomeDeck.setCustomValidity('Por favor, dê um nome ao seu deck.');
             inputNomeDeck.reportValidity();
             inputNomeDeck.addEventListener('input', () => inputNomeDeck.setCustomValidity(''), { once: true });
             return;
         }
-        
-        // ... código anterior ...
+
+        if (nomeDoDeck.length > 50) {
+            inputNomeDeck.setCustomValidity('O nome do deck deve ter no máximo 50 caracteres.');
+            inputNomeDeck.reportValidity();
+            inputNomeDeck.addEventListener('input', () => inputNomeDeck.setCustomValidity(''), { once: true });
+            return;
+        }
+
+        if (comandanteTexto === '') {
+            alert('Por favor, informe o comandante do deck antes de criar.');
+            return;
+        }
+
         const selectFormato = document.getElementById('deck-formato');
         const formatoEscolhido = selectFormato.options[selectFormato.selectedIndex].text;
 
         const selectPastaModal = document.getElementById('deck-pasta');
-        const pastaEscolhida = selectPastaModal.value; // Será 'none' ou o ID numérico da pasta
+        const pastaEscolhida = selectPastaModal.value;
 
         let imgDoComandante = '';
-        let coresDoDeck = 'A definir';
+        let coresDoDeck = '';
 
-        if (comandanteSelecionado && comandanteSelecionado.name === inputComandante.value.trim()) {
+        if (comandanteSelecionado && comandanteSelecionado.name === comandanteTexto) {
+            salvarCacheCores(comandanteTexto, comandanteSelecionado.color_identity || []);
             coresDoDeck = traduzirCores(comandanteSelecionado.color_identity);
             if (comandanteSelecionado.image_uris && comandanteSelecionado.image_uris.art_crop) {
                 imgDoComandante = comandanteSelecionado.image_uris.art_crop;
             } else if (comandanteSelecionado.card_faces && comandanteSelecionado.card_faces[0].image_uris) {
                 imgDoComandante = comandanteSelecionado.card_faces[0].image_uris.art_crop;
             }
+        } else {
+            coresDoDeck = await obterHtmlCoresComandante(comandanteTexto);
         }
 
-        // Atualiza o push para incluir o pastaId
-        meusDecks.push({
-            id: Date.now(),
-            nome: nomeDoDeck,
-            formato: formatoEscolhido,
-            cores: coresDoDeck,
-            pastaId: pastaEscolhida // A mágica da filtragem acontece por causa desta linha
-        });
-        
-        painelNome.textContent = nomeDoDeck;
-        painelStatus.textContent = 'Status: Novo (0/100 cartas)';
-        
-        if (imgDoComandante) {
-            painelImg.src = imgDoComandante;
-            painelImg.style.objectFit = 'cover'; 
-        } else {
-            const primeiraLetra = nomeDoDeck.charAt(0).toUpperCase();
-            painelImg.src = `https://placehold.co/100x100/2ecc71/111?text=${primeiraLetra}`;
+        try {
+            const resposta = await fetch(API_DECKS_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    nome: nomeDoDeck,
+                    comandante: comandanteTexto,
+                    formato: formatoEscolhido,
+                    cartas: [{ nome: comandanteTexto, quantidade: 1 }]
+                })
+            });
+
+            if (!resposta.ok) {
+                const erroApi = await resposta.json();
+                throw new Error(erroApi.erro || 'Erro ao criar deck no banco.');
+            }
+
+            const deckCriado = await resposta.json();
+
+            if (pastaEscolhida && pastaEscolhida !== 'none') {
+                deckPastasMap[deckCriado.id] = pastaEscolhida;
+                salvarPastasNoStorage();
+            }
+
+           meusDecks.push({
+                id: deckCriado.id,
+                nome: deckCriado.nome,
+                comandante: deckCriado.comandante,
+                formato: deckCriado.formato,
+                cores: coresDoDeck,
+                pastaId: pastaEscolhida
+            });
+
+            localStorage.setItem(STORAGE_ULTIMO_VISITADO_KEY, JSON.stringify({
+                id: deckCriado.id,
+                nome: deckCriado.nome,
+                comandante: deckCriado.comandante,
+                formato: deckCriado.formato,
+                imagem: imgDoComandante,
+                totalCartas: 1
+            }));
+
+            await atualizarPainelDeckRecente();
+
+            painelImg.style.transition = 'box-shadow 0.3s ease';
+            painelImg.style.boxShadow = '0 0 20px var(--brand-color)';
+            setTimeout(() => painelImg.style.boxShadow = 'none', 800);
+
+            renderizarTabela();
+            modalDeck.close();
+            formNovoDeck.reset();
+            comandanteSelecionado = null;
+
+            if (painelImg) {
+                painelImg.style.transition = 'box-shadow 0.3s ease';
+                painelImg.style.boxShadow = '0 0 20px var(--brand-color)';
+                setTimeout(() => painelImg.style.boxShadow = 'none', 800);
+            }
+
+            renderizarTabela();
+            modalDeck.close();
+            formNovoDeck.reset();
+            comandanteSelecionado = null;
+        } catch (erro) {
+            console.error('Erro ao salvar deck:', erro);
+            alert(erro.message);
         }
-        
-        painelImg.style.transition = 'box-shadow 0.3s ease';
-        painelImg.style.boxShadow = '0 0 20px var(--brand-color)';
-        setTimeout(() => painelImg.style.boxShadow = 'none', 800);
-        
-        renderizarTabela();
-        
-        modalDeck.close();
-        formNovoDeck.reset();
-        comandanteSelecionado = null; // Limpa para o próximo deck
     });
 }
